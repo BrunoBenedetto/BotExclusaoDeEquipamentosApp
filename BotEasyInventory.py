@@ -12,7 +12,7 @@ from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.common.exceptions import TimeoutException
 
-# Inserir logo e ícone
+# Logo e ícone embutidos 
 def caminho(arquivo):
     if hasattr(sys, '_MEIPASS'):
         return os.path.join(sys._MEIPASS, arquivo)
@@ -26,17 +26,17 @@ def caminhoPlanilha(arquivo):
 
 # Logs para acompanhamento do processo
 def executar_automacao(user, password, log):
-    log("   Lendo planilha...")
+    log("📂 Lendo planilha...")
     try:
         arquivoPlanilha = caminhoPlanilha("tombamentos_modelo.xlsx")
         df = pd.read_excel(arquivoPlanilha, dtype={'TOMBAMENTO': str})
         listaTombamentos = df['TOMBAMENTO'].dropna().tolist()
-        log(f"====== Planilha lida! {len(listaTombamentos)} tombamentos encontrados. ======")
+        log(f"📂 Planilha lida! {len(listaTombamentos)} tombamentos encontrados.")
     except Exception as e:
         log(f"❌ Erro ao ler planilha: {e}")
         return
 
-    log("   Iniciando navegador...")
+    log("   Iniciando ...")
     try:
         opcoes = Options()
         opcoes.add_argument("--no-sandbox")
@@ -44,35 +44,34 @@ def executar_automacao(user, password, log):
         opcoes.add_argument("--disable-gpu")
         opcoes.add_argument("--remote-debugging-port=9222")
         navegador = webdriver.Chrome(options=opcoes)
-        log("   Navegador iniciado!")
     except Exception as e:
-        log(f"❌ Erro ao iniciar navegador: {e}")
+        log(f" Falha ao iniciar Chrome: {e}")
         return
 
     wait = WebDriverWait(navegador, 20)
-
+    #   Inicialização do navegador pelo WebDriver
     try:
         log("   Abrindo sistema...")
         navegador.get("https://system.easyinventory.com.br/easy.jsp")
-        log("   Página carregada!")
 
         iframe = wait.until(EC.presence_of_element_located((By.ID, "ifrmMain")))
         navegador.switch_to.frame(iframe)
 
+    #   Elementos de Login, Senha e Entrar
         wait.until(EC.element_to_be_clickable((By.ID, "login"))).send_keys(user)
         wait.until(EC.element_to_be_clickable((By.ID, "senha"))).send_keys(password)
         wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button.button.primary"))).click()
 
         navegador.switch_to.default_content()
-
+    #   Percorrer pelo iframe
         try:
-            shortWait = WebDriverWait(navegador, 1)
+            shortWait = WebDriverWait(navegador, 3)
             iframe = shortWait.until(EC.presence_of_element_located((By.ID, "ifrmMain")))
             navegador.switch_to.frame(iframe)
             shortWait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "a[href='usuarioBusca']")))
-            log(" ✅ Login realizado com sucesso!")
+            log("✅ Login realizado com sucesso!")
         except TimeoutException:
-            log(" ❌ Usuário ou senha incorretos!")
+            log("❌ Usuário ou senha incorretos!")
             navegador.quit()
             return
 
@@ -92,18 +91,20 @@ def executar_automacao(user, password, log):
             campoBusca.clear()
             campoBusca.send_keys(tombamentoStr, Keys.ENTER)
 
+            # ✅ Verifica se retornou lista de resultados
             listaEncontrada = False
             try:
-                tabela = WebDriverWait(navegador, 2).until(EC.presence_of_element_located((By.ID, "Equip13420Grid")))
-                primeiraLinha = tabela.find_element(By.CSS_SELECTOR, "tbody tr:first-child")
+                tabela = WebDriverWait(navegador, 1).until(EC.presence_of_element_located((By.ID, "Equip13420Grid")))
+                primeiraLinha = tabela.find_element(By.CSS_SELECTOR, "tbody tr[role='row']")
                 primeiraLinha.click()
                 listaEncontrada = True
+                WebDriverWait(navegador, 10).until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button.button.danger")))
             except TimeoutException:
                 pass
 
             excluido = False
             try:
-                excluir = WebDriverWait(navegador, 1).until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button.button.danger")))
+                excluir = WebDriverWait(navegador, 2).until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button.button.danger")))
                 excluir.click()
                 navegador.switch_to.alert.accept()
                 excluido = True
@@ -114,8 +115,11 @@ def executar_automacao(user, password, log):
                 excluidos.append(tombamentoStr)
                 log(f"    ✅ Equipamento {tombamentoStr} excluído!")
                 if listaEncontrada:
-                    voltar = wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button[onclick*='usuarioBusca']")))
-                    voltar.click()
+                    try:
+                        voltar = wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button[onclick*='usuarioBusca']")))
+                        voltar.click()
+                    except Exception:
+                        log(f"    Elemento não encontrado, continuando...")
             else:
                 naoEncontrados.append(tombamentoStr)
                 log(f"    ⚠️  Equipamento {tombamentoStr} não encontrado.")
@@ -131,8 +135,7 @@ def executar_automacao(user, password, log):
         iframe = wait.until(EC.presence_of_element_located((By.ID, "ifrmMain")))
         navegador.switch_to.frame(iframe)
         wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, "a[href='login']"))).click()
-        log("\n" + "=" * 40)
-        log("   Aplicação encerrada!.")
+        log("🔒 Logout efetuado.")
         navegador.quit()
 
     except Exception as e:
@@ -140,7 +143,7 @@ def executar_automacao(user, password, log):
         navegador.quit()
 
 
-# ===================== Aplicação de interface =====================
+# ===================== INTERFACE =====================
 
 class App:
     def __init__(self, root):
@@ -149,7 +152,6 @@ class App:
         self.root.geometry("600x700")
         self.root.minsize(480, 550)
         self.root.configure(bg="#1a1a2e")
-
         self._build_ui()
 
     def _build_ui(self):
@@ -242,7 +244,6 @@ class App:
     def log(self, msg):
         def _insert():
             self.logBox.configure(state="normal")
-
             if "✅" in msg or "sucesso" in msg.lower():
                 tag = "ok"
             elif "❌" in msg or "erro" in msg.lower() or "incorretos" in msg.lower():
@@ -257,7 +258,6 @@ class App:
                 tag = "neutro"
             else:
                 tag = "neutro"
-
             self.logBox.insert("end", msg + "\n", tag)
             self.logBox.see("end")
             self.logBox.configure(state="disabled")
@@ -273,16 +273,16 @@ class App:
 
         self.btnIniciar.configure(state="disabled", text="PROCESSANDO...")
         self.log("=" * 40)
-        self.log(f"Iniciando sessão para: {user}")
+        self.log(f"Sessão iniciada: {user}")
 
         def tarefa():
             executar_automacao(user, password, self.log)
-            self.root.after(0, lambda: self.btnIniciar.configure(state="normal", text="INICIAR..."))
+            self.root.after(0, lambda: self.btnIniciar.configure(state="normal", text="INICIAR"))
 
         threading.Thread(target=tarefa, daemon=True).start()
 
 
-# ===================== Main =====================
+# ===================== MAIN =====================
 
 if __name__ == "__main__":
     root = tk.Tk()

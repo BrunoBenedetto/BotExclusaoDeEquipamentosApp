@@ -91,18 +91,22 @@ def executar_automacao(user, password, log):
             campoBusca.clear()
             campoBusca.send_keys(tombamentoStr, Keys.ENTER)
 
+            # ✅ Verifica se retornou lista de resultados
             listaEncontrada = False
             try:
-                tabela = WebDriverWait(navegador, 2).until(EC.presence_of_element_located((By.ID, "Equip13420Grid")))
-                primeiraLinha = tabela.find_element(By.CSS_SELECTOR, "tbody tr:first-child")
+                tabela = WebDriverWait(navegador, 1).until(EC.presence_of_element_located((By.ID, "Equip13420Grid")))
+                primeiraLinha = tabela.find_element(By.CSS_SELECTOR, "tbody tr[role='row']")
                 primeiraLinha.click()
                 listaEncontrada = True
+                log(f"    📋 Lista encontrada, aguardando tela de detalhe...")
+                WebDriverWait(navegador, 10).until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button.button.danger")))
+                log(f"    📋 Tela de detalhe carregada!")
             except TimeoutException:
                 pass
 
             excluido = False
             try:
-                excluir = WebDriverWait(navegador, 2).until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button.button.danger")))
+                excluir = WebDriverWait(navegador, 3).until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button.button.danger")))
                 excluir.click()
                 navegador.switch_to.alert.accept()
                 excluido = True
@@ -113,8 +117,12 @@ def executar_automacao(user, password, log):
                 excluidos.append(tombamentoStr)
                 log(f"    ✅ Equipamento {tombamentoStr} excluído!")
                 if listaEncontrada:
-                    voltar = wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button[onclick*='usuarioBusca']")))
-                    voltar.click()
+                    try:
+                        voltar = wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button[onclick*='usuarioBusca']")))
+                        voltar.click()
+                        log(f"    🔄 Voltou para busca!")
+                    except Exception:
+                        log(f"    ⚠️ Botão voltar não encontrado, continuando...")
             else:
                 naoEncontrados.append(tombamentoStr)
                 log(f"    ⚠️  Equipamento {tombamentoStr} não encontrado.")
@@ -147,7 +155,6 @@ class App:
         self.root.geometry("600x700")
         self.root.minsize(480, 550)
         self.root.configure(bg="#1a1a2e")
-
         self._build_ui()
 
     def _build_ui(self):
@@ -240,7 +247,6 @@ class App:
     def log(self, msg):
         def _insert():
             self.logBox.configure(state="normal")
-
             if "✅" in msg or "sucesso" in msg.lower():
                 tag = "ok"
             elif "❌" in msg or "erro" in msg.lower() or "incorretos" in msg.lower():
@@ -255,7 +261,6 @@ class App:
                 tag = "neutro"
             else:
                 tag = "neutro"
-
             self.logBox.insert("end", msg + "\n", tag)
             self.logBox.see("end")
             self.logBox.configure(state="disabled")
