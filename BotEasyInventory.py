@@ -24,7 +24,6 @@ def caminhoPlanilha(arquivo):
         return os.path.join(os.path.dirname(sys.executable), arquivo)
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), arquivo)
 
-# Logs para acompanhamento do processo
 def executar_automacao(user, password, log):
     log("📂 Lendo planilha...")
     try:
@@ -91,10 +90,10 @@ def executar_automacao(user, password, log):
             campoBusca.clear()
             campoBusca.send_keys(tombamentoStr, Keys.ENTER)
 
-            # ✅ Verifica se retornou lista de resultados
+            #  Verifica se retornou lista de resultados
             listaEncontrada = False
             try:
-                tabela = WebDriverWait(navegador, 1).until(EC.presence_of_element_located((By.ID, "Equip13420Grid")))
+                tabela = WebDriverWait(navegador, 2).until(EC.presence_of_element_located((By.ID, "Equip13420Grid")))
                 primeiraLinha = tabela.find_element(By.CSS_SELECTOR, "tbody tr[role='row']")
                 primeiraLinha.click()
                 listaEncontrada = True
@@ -126,6 +125,8 @@ def executar_automacao(user, password, log):
 
         log("\n" + "=" * 40)
         log(f"✅ Equipamentos excluídos com sucesso: {len(excluidos)}")
+        for t in excluidos:
+              log(f"   - {t}")
         if naoEncontrados:
             log(f"⚠️  Equipamentos não encontrados: {len(naoEncontrados)}")
             for t in naoEncontrados:

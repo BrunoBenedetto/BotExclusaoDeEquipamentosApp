@@ -1,9 +1,10 @@
 import tkinter as tk
-from tkinter import ttk, scrolledtext, messagebox
+from tkinter import ttk, scrolledtext, messagebox, filedialog
 import threading
 import pandas as pd
 import sys
 import os
+from datetime import datetime
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
@@ -12,22 +13,22 @@ from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.common.exceptions import TimeoutException
 
-# ✅ Resolve caminhos dos arquivos embutidos (logo, ícone)
+# Logo e ícone embutidos 
 def caminho(arquivo):
     if hasattr(sys, '_MEIPASS'):
         return os.path.join(sys._MEIPASS, arquivo)
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), arquivo)
 
-# ✅ Sempre lê a planilha da pasta onde o .exe está (editável pelo usuário)
+# Leitura da planilha
 def caminhoPlanilha(arquivo):
     if getattr(sys, 'frozen', False):
         return os.path.join(os.path.dirname(sys.executable), arquivo)
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), arquivo)
 
-def executar_automacao(user, password, log):
+# Automação principal de exclusão de tombamentos
+def executar_automacao(user, password, log, pauseEvent, arquivoPlanilha, salvarLog):
     log("📂 Lendo planilha...")
     try:
-        arquivoPlanilha = caminhoPlanilha("tombamentos_modelo.xlsx")
         df = pd.read_excel(arquivoPlanilha, dtype={'TOMBAMENTO': str})
         listaTombamentos = df['TOMBAMENTO'].dropna().tolist()
         log(f"📂 Planilha lida! {len(listaTombamentos)} tombamentos encontrados.")
@@ -35,7 +36,7 @@ def executar_automacao(user, password, log):
         log(f"❌ Erro ao ler planilha: {e}")
         return
 
-    log("🌐 Iniciando Chrome...")
+    log("   Iniciando ...")
     try:
         opcoes = Options()
         opcoes.add_argument("--no-sandbox")
@@ -43,17 +44,14 @@ def executar_automacao(user, password, log):
         opcoes.add_argument("--disable-gpu")
         opcoes.add_argument("--remote-debugging-port=9222")
         navegador = webdriver.Chrome(options=opcoes)
-        log("🌐 Chrome iniciado!")
     except Exception as e:
-        log(f"❌ Erro ao iniciar Chrome: {e}")
+        log(f"❌ Falha ao iniciar Chrome: {e}")
         return
 
     wait = WebDriverWait(navegador, 20)
-
     try:
-        log("🌐 Abrindo sistema...")
+        log("   Abrindo sistema...")
         navegador.get("https://system.easyinventory.com.br/easy.jsp")
-        log("🌐 Página carregada!")
 
         iframe = wait.until(EC.presence_of_element_located((By.ID, "ifrmMain")))
         navegador.switch_to.frame(iframe)
@@ -84,6 +82,12 @@ def executar_automacao(user, password, log):
         log(f"\n    Iniciando processamento de {len(listaTombamentos)} itens...")
 
         for tombamento in listaTombamentos:
+            # Verifica se está pausado antes de cada tombamento
+            if not pauseEvent.is_set():
+                log("⏸️  Processo pausado. Aguardando...")
+                pauseEvent.wait()
+                log("▶️  Processo retomado!")
+
             tombamentoStr = str(tombamento).strip()
             log(f"Processando: {tombamentoStr}...")
 
@@ -91,26 +95,23 @@ def executar_automacao(user, password, log):
             campoBusca.clear()
             campoBusca.send_keys(tombamentoStr, Keys.ENTER)
 
-            # ✅ Verifica se retornou lista de resultados
             listaEncontrada = False
             try:
-                tabela = WebDriverWait(navegador, 1).until(EC.presence_of_element_located((By.ID, "Equip13420Grid")))
+                tabela = WebDriverWait(navegador, 2).until(EC.presence_of_element_located((By.ID, "Equip13420Grid")))
                 primeiraLinha = tabela.find_element(By.CSS_SELECTOR, "tbody tr[role='row']")
                 primeiraLinha.click()
                 listaEncontrada = True
-                log(f"    📋 Lista encontrada, aguardando tela de detalhe...")
                 WebDriverWait(navegador, 10).until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button.button.danger")))
-                log(f"    📋 Tela de detalhe carregada!")
             except TimeoutException:
                 pass
 
             excluido = False
             try:
-                excluir = WebDriverWait(navegador, 3).until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button.button.danger")))
+                excluir = WebDriverWait(navegador, 2).until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button.button.danger")))
                 excluir.click()
                 navegador.switch_to.alert.accept()
                 excluido = True
-            except:
+            except Exception:
                 pass
 
             if excluido:
@@ -120,15 +121,17 @@ def executar_automacao(user, password, log):
                     try:
                         voltar = wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button[onclick*='usuarioBusca']")))
                         voltar.click()
-                        log(f"    🔄 Voltou para busca!")
                     except Exception:
-                        log(f"    ⚠️ Botão voltar não encontrado, continuando...")
+                        log(f"    Elemento não encontrado, continuando...")
             else:
                 naoEncontrados.append(tombamentoStr)
                 log(f"    ⚠️  Equipamento {tombamentoStr} não encontrado.")
 
+        # Relatório final
         log("\n" + "=" * 40)
         log(f"✅ Equipamentos excluídos com sucesso: {len(excluidos)}")
+        for t in excluidos:
+            log(f"   - {t}")
         if naoEncontrados:
             log(f"⚠️  Equipamentos não encontrados: {len(naoEncontrados)}")
             for t in naoEncontrados:
@@ -140,10 +143,12 @@ def executar_automacao(user, password, log):
         wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, "a[href='login']"))).click()
         log("🔒 Logout efetuado.")
         navegador.quit()
+        salvarLog()
 
     except Exception as e:
         log(f"❌ Erro inesperado: {e}")
         navegador.quit()
+        salvarLog()
 
 
 # ===================== INTERFACE =====================
@@ -183,13 +188,37 @@ class App:
         self._label(form, "Usuário").pack(anchor="w")
         self.entryUser = self._entry(form)
         self.entryUser.pack(fill="x", pady=(2, 12))
+        self.entryUser.bind("<Return>", lambda e: self.iniciar())
 
         self._label(form, "Senha").pack(anchor="w")
         self.entryPassword = self._entry(form, show="●")
         self.entryPassword.pack(fill="x", pady=(2, 20))
+        self.entryPassword.bind("<Return>", lambda e: self.iniciar())
+
+        #  Campo de seleção da planilha
+        self._label(form, "Planilha de Tombamentos").pack(anchor="w")
+        planilhaFrame = tk.Frame(form, bg="#1a1a2e")
+        planilhaFrame.pack(fill="x", pady=(2, 20))
+
+        self.entryPlanilha = tk.Entry(
+            planilhaFrame,
+            bg="#0f3460", fg="#8892a4",
+            font=("Consolas", 9),
+            relief="flat", bd=6,
+            insertbackground="#ffffff",
+        )
+        self.entryPlanilha.pack(side="left", fill="x", expand=True)
+
+        tk.Button(
+            planilhaFrame, text="📂",
+            bg="#0f3460", fg="#ffffff",
+            font=("Consolas", 11),
+            relief="flat", cursor="hand2",
+            command=self.selecionarPlanilha
+        ).pack(side="left", padx=(4, 0))
 
         self.btnIniciar = tk.Button(
-            form, text="INICIAR...",
+            form, text="INICIAR",
             bg="#32B352", fg="#ffffff",
             font=("Consolas", 11, "bold"),
             activebackground="#32B352", activeforeground="#fff",
@@ -198,6 +227,17 @@ class App:
         )
         self.btnIniciar.pack(fill="x")
 
+        #  Botão de pause
+        self.btnPause = tk.Button(
+            form, text="PARAR",
+            bg="#f84141", fg="#ffffff",
+            font=("Consolas", 11, "bold"),
+            activebackground="#f84141", activeforeground="#fff",
+            relief="flat", cursor="hand2", pady=10,
+            state="disabled",
+            command=self.alternarPause
+        )
+        self.btnPause.pack(fill="x", pady=(8, 0))
         logFrame = tk.Frame(self.root, bg="#1a1a2e", padx=40, pady=0)
         logFrame.pack(fill="both", expand=True, pady=(0, 20))
 
@@ -266,23 +306,73 @@ class App:
             self.logBox.configure(state="disabled")
         self.root.after(0, _insert)
 
+    def selecionarPlanilha(self):
+        arquivo = filedialog.askopenfilename(
+            title="Selecionar planilha de tombamentos",
+            filetypes=[("Arquivos Excel", "*.xlsx *.xls"), ("Todos os arquivos", "*.*")]
+        )
+        if arquivo:
+            self.entryPlanilha.delete(0, "end")
+            self.entryPlanilha.insert(0, arquivo)
+
+    def salvarLog(self):
+        try:
+            conteudo = self.logBox.get("1.0", "end")
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+            if getattr(sys, 'frozen', False):
+                pastaBase = os.path.dirname(sys.executable)
+            else:
+                pastaBase = os.path.dirname(os.path.abspath(__file__))
+
+            #  Salva sempre na pasta logs
+            pastaLogs = os.path.join(pastaBase, "logs")
+            os.makedirs(pastaLogs, exist_ok=True)
+
+            nomeArquivo = os.path.join(pastaLogs, f"log_{timestamp}.txt")
+            with open(nomeArquivo, "w", encoding="utf-8") as f:
+                f.write(conteudo)
+            self.log(f"📄 Log salvo em: {nomeArquivo}")
+        except Exception as e:
+            self.log(f"❌ Erro ao salvar log: {e}")
+
     def iniciar(self):
         user = self.entryUser.get().strip()
         password = self.entryPassword.get().strip()
+        arquivoPlanilha = self.entryPlanilha.get().strip()
 
         if not user or not password:
             messagebox.showwarning("Atenção", "Preencha usuário e senha.")
             return
 
+        if not arquivoPlanilha or not os.path.exists(arquivoPlanilha):
+            messagebox.showwarning("Atenção", "Selecione uma planilha válida.")
+            return
+
+        self.pauseEvent = threading.Event()
+        self.pauseEvent.set()
+
         self.btnIniciar.configure(state="disabled", text="PROCESSANDO...")
+        self.btnPause.configure(state="normal", text="PARAR")
         self.log("=" * 40)
-        self.log(f"Iniciando sessão para: {user}")
+        self.log(f"Sessão iniciada: {user}")
 
         def tarefa():
-            executar_automacao(user, password, self.log)
-            self.root.after(0, lambda: self.btnIniciar.configure(state="normal", text="INICIAR..."))
+            executar_automacao(user, password, self.log, self.pauseEvent, arquivoPlanilha, self.salvarLog)
+            self.root.after(0, lambda: self.btnIniciar.configure(state="normal", text="INICIAR"))
+            self.root.after(0, lambda: self.btnPause.configure(state="disabled", text="PARAR"))
 
         threading.Thread(target=tarefa, daemon=True).start()
+
+    def alternarPause(self):
+        if self.pauseEvent.is_set():
+            #  Pausa o processo
+            self.pauseEvent.clear()
+            self.btnPause.configure(text="▶ RETOMAR", bg="#2e86de")
+        else:
+            #  Retoma o processo
+            self.pauseEvent.set()
+            self.btnPause.configure(text="PARAR", bg="#f84141")
 
 
 # ===================== MAIN =====================
