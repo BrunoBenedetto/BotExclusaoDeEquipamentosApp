@@ -106,9 +106,3 @@ Ao final de cada execução, um arquivo `.txt` é gerado automaticamente na past
 - [PyInstaller](https://pyinstaller.org/)
 
 ---
-
-## ⚠️ Observações
-
-- A planilha `tombamentos_modelo.xlsx` deve estar na mesma pasta que o executável
-- O Google Chrome deve estar instalado na máquina onde o `.exe` será executado
-- Em caso de tombamento não encontrado, o sistema registra no log e segue para o próximo automaticamente
